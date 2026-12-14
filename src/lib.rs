@@ -22,8 +22,6 @@ use futures_util::{FutureExt, StreamExt, TryStreamExt, select};
 use hickory_proto26::op::{Message, Query};
 use hickory_proto26::rr::{Name, RData, RecordType};
 use itertools::Itertools;
-use nix::sys::signal;
-use nix::sys::signal::{SigSet, SigmaskHow, Signal};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tower::Layer;
@@ -107,9 +105,6 @@ pub struct Args {
 
 pub async fn run() -> anyhow::Result<()> {
     let args = Args::parse();
-
-    // Must block process signals before any subsystem may spawn background threads.
-    block_signal()?;
 
     let _guard = init_log(
         args.log_level,
@@ -731,14 +726,4 @@ fn load_certificates_from_pem(path: &str) -> anyhow::Result<Vec<CertificateDer<'
 
 fn load_private_key_from_file(path: &str) -> anyhow::Result<PrivateKeyDer<'static>> {
     Ok(PrivateKeyDer::from_pem_file(path)?)
-}
-
-fn block_signal() -> anyhow::Result<()> {
-    let mut sig_set = SigSet::empty();
-    sig_set.add(Signal::SIGINT);
-    sig_set.add(Signal::SIGTERM);
-
-    signal::pthread_sigmask(SigmaskHow::SIG_BLOCK, Some(&sig_set), None)?;
-
-    Ok(())
 }

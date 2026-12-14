@@ -2189,7 +2189,6 @@ dependencies = [
  "humantime-serde",
  "itertools",
  "mimalloc",
- "nix",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
