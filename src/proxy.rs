@@ -1,6 +1,7 @@
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use hickory_proto26::op::Message;
 
@@ -10,7 +11,7 @@ use crate::route::Route;
 use crate::utils::retry;
 
 pub struct ProxyBackend {
-    cache: Option<Cache>,
+    cache: Option<Arc<Cache>>,
     default_backend: Rc<dyn DynBackend>,
     route: Route,
     attempts: NonZeroUsize,
@@ -18,7 +19,7 @@ pub struct ProxyBackend {
 
 impl ProxyBackend {
     pub fn new(
-        cache: Option<Cache>,
+        cache: Option<Arc<Cache>>,
         default_backend: Rc<dyn DynBackend>,
         route: Route,
         attempts: NonZeroUsize,

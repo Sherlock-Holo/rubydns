@@ -15,7 +15,7 @@ pub use self::group::Group;
 pub use self::https::HttpsBackend;
 pub use self::quic::QuicBackend;
 pub use self::static_file::StaticFileBackend;
-pub use self::tls::TlsBackend;
+pub use self::tls::{TlsBackend, TlsBackendOptions};
 pub use self::udp::UdpBackend;
 
 pub trait Backend {

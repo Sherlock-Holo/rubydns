@@ -46,7 +46,7 @@ impl Backend for StaticEcsFilter<Rc<dyn DynBackend>> {
         let extensions = message.extensions_mut();
         let opt = extensions.get_or_insert_with(Edns::new).options_mut();
         if opt.get(EdnsCode::Subnet).is_none() {
-            let addr_and_prefix = match src.ip() {
+            let addr_and_prefix = match src.ip().to_canonical() {
                 IpAddr::V4(_) => self
                     .ipv4_prefix
                     .map(|(addr, prefix)| (IpAddr::V4(addr), prefix)),
@@ -61,5 +61,56 @@ impl Backend for StaticEcsFilter<Rc<dyn DynBackend>> {
         }
 
         self.backend.dyn_send_request(message, src).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    use super::super::tests::{client_subnet, create_query_message, echo_backend};
+    use super::*;
+
+    #[compio::test]
+    async fn ipv4_mapped_source_uses_ipv4_prefix() {
+        let filter = StaticEcsFilter {
+            ipv4_prefix: Some((Ipv4Addr::new(10, 10, 0, 1), 16)),
+            ipv6_prefix: Some((Ipv6Addr::new(0x2001, 0xda8, 0, 0, 0, 0, 0, 1), 64)),
+            backend: echo_backend(),
+        };
+        let src_ip = Ipv4Addr::new(113, 108, 1, 1);
+        let src = SocketAddr::new(IpAddr::V6(src_ip.to_ipv6_mapped()), 1234);
+
+        let response = filter
+            .send_request(create_query_message(), src)
+            .await
+            .unwrap();
+
+        let subnet = client_subnet(&response);
+        assert_eq!(subnet.addr(), IpAddr::V4(Ipv4Addr::new(10, 10, 0, 1)));
+        assert_eq!(subnet.source_prefix(), 16);
+    }
+
+    #[compio::test]
+    async fn ipv6_source_uses_ipv6_prefix() {
+        let src_ip = Ipv6Addr::new(0x240e, 0x3b0, 0x1000, 0, 0, 0, 0, 1);
+        let filter = StaticEcsFilter {
+            ipv4_prefix: Some((Ipv4Addr::new(10, 10, 0, 1), 16)),
+            ipv6_prefix: Some((Ipv6Addr::new(0x2001, 0xda8, 0, 0, 0, 0, 0, 1), 64)),
+            backend: echo_backend(),
+        };
+        let src = SocketAddr::new(IpAddr::V6(src_ip), 1234);
+
+        let response = filter
+            .send_request(create_query_message(), src)
+            .await
+            .unwrap();
+
+        let subnet = client_subnet(&response);
+        assert_eq!(
+            subnet.addr(),
+            IpAddr::V6(Ipv6Addr::new(0x2001, 0xda8, 0, 0, 0, 0, 0, 1))
+        );
+        assert_eq!(subnet.source_prefix(), 64);
     }
 }

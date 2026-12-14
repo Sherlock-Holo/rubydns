@@ -186,11 +186,46 @@ pub struct TlsBackend {
     pub port: u16,
     #[serde(flatten)]
     pub bootstrap_or_addrs: BootstrapOrAddrs,
+
+    /// Drop a pooled connection after it has been idle for this long.
+    ///
+    /// This should be shorter than the upstream server's idle timeout,
+    /// otherwise a connection that the server has already closed would be
+    /// handed out again and the first query after an idle period would fail.
+    #[serde(default = "TlsBackend::default_idle_timeout")]
+    pub idle_timeout: Serde<Duration>,
+
+    /// Maximum time allowed for a single query on a pooled connection.
+    #[serde(default = "TlsBackend::default_request_timeout")]
+    pub request_timeout: Serde<Duration>,
+
+    /// Maximum time allowed for TCP connect plus TLS handshake.
+    #[serde(default = "TlsBackend::default_connect_timeout")]
+    pub connect_timeout: Serde<Duration>,
+
+    /// Maximum number of pooled connections per worker.
+    ///
+    /// This only bounds concurrent queries; connections are created lazily,
+    /// so a low-QPS client uses one connection regardless of this value.
+    /// `None` uses deadpool's default (`CPU count * 2`).
+    pub max_connections: Option<NonZeroUsize>,
 }
 
 impl TlsBackend {
     const fn default_port() -> u16 {
         853
+    }
+
+    fn default_idle_timeout() -> Serde<Duration> {
+        Duration::from_secs(20).into()
+    }
+
+    fn default_request_timeout() -> Serde<Duration> {
+        Duration::from_secs(5).into()
+    }
+
+    fn default_connect_timeout() -> Serde<Duration> {
+        Duration::from_secs(5).into()
     }
 }
 
@@ -242,17 +277,21 @@ pub enum RouteType {
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct Cache {
+    /// Maximum number of responses kept by the cache.
+    ///
+    /// The cache is shared by all workers, so this is the total capacity of
+    /// the process rather than a per-worker value.
     #[serde(default = "Cache::default_capacity")]
     pub capacity: NonZeroUsize,
-    #[serde(default = "Cache::default_ipv4_fuzz_prefix")]
+    #[serde(default = "Cache::default_ipv4_fuzz_prefix", alias = "ipv4_prefix")]
     pub ipv4_fuzz_prefix: u8,
-    #[serde(default = "Cache::default_ipv6_fuzz_prefix")]
+    #[serde(default = "Cache::default_ipv6_fuzz_prefix", alias = "ipv6_prefix")]
     pub ipv6_fuzz_prefix: u8,
 }
 
 impl Cache {
     const fn default_capacity() -> NonZeroUsize {
-        NonZeroUsize::new(100).unwrap()
+        NonZeroUsize::new(8192).unwrap()
     }
 
     const fn default_ipv4_fuzz_prefix() -> u8 {
@@ -288,4 +327,26 @@ pub struct StaticEdnsClientSubnetIpv4 {
 pub struct StaticEdnsClientSubnetIpv6 {
     pub ip: Ipv6Addr,
     pub prefix: u8,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_example_config() {
+        let config = Config::read("examples/config.yaml").unwrap();
+
+        assert!(!config.proxy.is_empty());
+        assert!(!config.backend.is_empty());
+    }
+
+    #[test]
+    fn cache_accepts_legacy_prefix_names() {
+        let cache: Cache =
+            serde_yaml::from_str("capacity: 1\nipv4_prefix: 8\nipv6_prefix: 32").unwrap();
+
+        assert_eq!(cache.ipv4_fuzz_prefix, 8);
+        assert_eq!(cache.ipv6_fuzz_prefix, 32);
+    }
 }

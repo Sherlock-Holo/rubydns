@@ -34,7 +34,7 @@ use tracing::{error, info};
 use crate::addr::BindAddr;
 use crate::backend::{
     Backend, DynBackend, Group, HttpsBackend, QuicBackend, StaticFileBackend, TlsBackend,
-    UdpBackend,
+    TlsBackendOptions, UdpBackend,
 };
 use crate::cache::Cache;
 use crate::config::{
@@ -175,6 +175,10 @@ async fn collect_backends(
                 tls_name,
                 port,
                 bootstrap_or_addrs,
+                idle_timeout,
+                request_timeout,
+                connect_timeout,
+                max_connections,
             }) => {
                 let addrs = match bootstrap_or_addrs {
                     BootstrapOrAddrs::Bootstrap(bootstrap) => {
@@ -183,7 +187,16 @@ async fn collect_backends(
                     BootstrapOrAddrs::Addr(addrs) => addrs.clone(),
                 };
 
-                Rc::new(TlsBackend::new(addrs, tls_name.clone())?)
+                Rc::new(TlsBackend::new(
+                    addrs,
+                    tls_name.clone(),
+                    TlsBackendOptions {
+                        idle_timeout: (*idle_timeout).into_inner(),
+                        request_timeout: (*request_timeout).into_inner(),
+                        connect_timeout: (*connect_timeout).into_inner(),
+                        max_connections: max_connections.map(NonZeroUsize::get),
+                    },
+                )?)
             }
 
             BackendDetail::Udp(config::UdpBackend { addr, timeout }) => Rc::new(UdpBackend::new(
@@ -199,6 +212,7 @@ async fn collect_backends(
                 tls_name,
                 port,
                 bootstrap_or_addrs,
+                ..
             }) => {
                 let addrs = match bootstrap_or_addrs {
                     BootstrapOrAddrs::Bootstrap(bootstrap) => {
@@ -409,10 +423,28 @@ fn spawn_proxy_workers(
     let backend_configs = Arc::<[config::Backend]>::from(backend_configs);
     let shutdown_waiters = threads * proxy_configs.len();
 
+    // The cache must be shared by all workers.  Each worker has its own
+    // backend/connection pool because compio runs one event loop per thread,
+    // but a per-worker cache means a low-QPS client only hits the cache when
+    // the kernel happens to dispatch its query to the same worker again.
+    let caches: Arc<[Option<Arc<Cache>>]> = proxy_configs
+        .iter()
+        .map(|proxy| {
+            proxy.cache.as_ref().map(|c| {
+                Arc::new(Cache::new(
+                    c.capacity,
+                    c.ipv4_fuzz_prefix,
+                    c.ipv6_fuzz_prefix,
+                ))
+            })
+        })
+        .collect();
+
     for _ in 0..threads {
         let shutdown = shutdown_notify.clone();
         let backend_configs = backend_configs.clone();
         let proxy_configs = proxy_configs.clone();
+        let caches = caches.clone();
         let worker_result_tx = worker_result_tx.clone();
 
         thread::spawn(move || {
@@ -434,7 +466,7 @@ fn spawn_proxy_workers(
                 };
                 let mut servers = FuturesUnordered::new();
 
-                for proxy in proxy_configs.iter().cloned() {
+                for (proxy_index, proxy) in proxy_configs.iter().cloned().enumerate() {
                     let bind_addr = create_bind_addr(proxy.bind)?;
                     let default_backend = backends
                         .get(&proxy.backend)
@@ -470,9 +502,7 @@ fn spawn_proxy_workers(
 
                     let retry_attempts = proxy.retry_attempts.unwrap_or(DEFAULT_RETRY_ATTEMPTS);
                     let proxy_backend = ProxyBackend::new(
-                        proxy.cache.map(|c| {
-                            Cache::new(c.capacity, c.ipv4_fuzz_prefix, c.ipv6_fuzz_prefix)
-                        }),
+                        caches[proxy_index].clone(),
                         default_backend,
                         route,
                         retry_attempts,

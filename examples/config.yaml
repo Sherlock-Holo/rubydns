@@ -51,9 +51,9 @@ proxy:
         ipv4_prefix: 15
         ipv6_prefix: 56
     cache:
-      capacity: 10
-      ipv4_prefix: 15
-      ipv6_prefix: 48
+      capacity: 8192
+      ipv4_fuzz_prefix: 15
+      ipv6_fuzz_prefix: 48
     route:
       - type: dnsmasq
         path: examples/dnsmasq.conf
@@ -133,6 +133,12 @@ backend:
   - name: dot-pub
     type: tls
     tls_name: dot.pub
+    # Connections idle for longer than this are dropped instead of being
+    # reused; keep it below the upstream server's idle timeout.
+    idle_timeout: 20s
+    request_timeout: 5s
+    connect_timeout: 5s
+    max_connections: 8
     addr:
       - 120.53.53.53:853
 
