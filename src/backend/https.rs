@@ -22,7 +22,11 @@ pub struct HttpsBackend {
 }
 
 impl HttpsBackend {
-    pub fn new(url: String, ips: impl IntoIterator<Item = IpAddr>, is_h3: bool) -> Self {
+    pub fn new(
+        url: String,
+        ips: impl IntoIterator<Item = IpAddr>,
+        is_h3: bool,
+    ) -> anyhow::Result<Self> {
         let resolver = Resolver {
             addrs: Rc::new(ips.into_iter().collect()),
         };
@@ -30,9 +34,9 @@ impl HttpsBackend {
         let client = Client::builder()
             .custom_resolver(resolver)
             .use_rustls_default()
-            .build();
+            .build()?;
 
-        Self { url, client, is_h3 }
+        Ok(Self { url, client, is_h3 })
     }
 }
 
@@ -114,7 +118,8 @@ mod tests {
             "https://doh.pub/dns-query".to_string(),
             ["1.12.12.21".parse().unwrap()],
             false,
-        );
+        )
+        .unwrap();
 
         let response = backend
             .send_request(
@@ -135,7 +140,8 @@ mod tests {
             "https://dns.alidns.com/dns-query".to_string(),
             ["223.5.5.5".parse().unwrap()],
             true,
-        );
+        )
+        .unwrap();
 
         let response = backend
             .send_request(

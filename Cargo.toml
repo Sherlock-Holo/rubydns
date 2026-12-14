@@ -11,10 +11,10 @@ axum = { version = "0.8.8", default-features = false, features = ["http2", "towe
 bytes = "1.11.1"
 cidr = "0.3.2"
 clap = { version = "4.5.59", features = ["derive", "env"] }
-compio = { version = "0.18.0", features = ["macros", "net", "quic", "rustls", "signal", "time"] }
-compio-quic = { version = "0.7.0", default-features = false, features = ["h3"] }
-cyper = { version = "0.8.1", default-features = false, features = ["http2", "http3", "rustls", "stream"] }
-cyper-axum = { version = "0.8.0", features = ["http2"] }
+compio = { version = "0.19.0", features = ["macros", "net", "quic", "rustls", "signal", "time"] }
+compio-quic = { version = "0.8.0", default-features = false, features = ["h3"] }
+cyper = { version = "0.9.0", default-features = false, features = ["http2", "http3", "rustls", "stream"] }
+cyper-axum = { version = "0.9.0", features = ["http2"] }
 deadpool = "0.13.0"
 educe = { version = "0.6.0", default-features = false, features = ["Debug"] }
 flume = "0.12.0"

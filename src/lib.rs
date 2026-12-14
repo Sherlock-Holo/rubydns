@@ -205,7 +205,7 @@ async fn collect_backends(
             )),
 
             BackendDetail::Https(config::HttpsBackend { url, ips }) => {
-                Rc::new(HttpsBackend::new(url.clone(), ips.iter().copied(), false))
+                Rc::new(HttpsBackend::new(url.clone(), ips.iter().copied(), false)?)
             }
 
             BackendDetail::Quic(config::TlsBackend {
@@ -225,7 +225,7 @@ async fn collect_backends(
             }
 
             BackendDetail::H3(config::HttpsBackend { url, ips }) => {
-                Rc::new(HttpsBackend::new(url.clone(), ips.iter().copied(), true))
+                Rc::new(HttpsBackend::new(url.clone(), ips.iter().copied(), true)?)
             }
 
             BackendDetail::StaticFile(static_config) => {

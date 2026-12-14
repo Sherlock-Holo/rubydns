@@ -76,7 +76,7 @@ impl TlsServer {
             runtime::spawn(async move {
                 let tls_stream = tls_acceptor.accept(tcp_stream).await?;
 
-                debug!(?tls_stream, %peer_addr, "accepted new TLS stream");
+                debug!(%peer_addr, "accepted new TLS stream");
 
                 Self::handle_tls_stream(tls_stream, peer_addr, backend, idle).await
             })
@@ -97,13 +97,12 @@ impl TlsServer {
 
             let len = match tls_stream.read_u16().timeout(idle).await {
                 Err(_) => {
-                    info!(
-                        ?tls_stream,
-                        ?peer_addr,
-                        "read length timeout, close the tls stream"
-                    );
-
-                    tls_stream.shutdown().await?;
+                    // TODO: compio-tls still leaves its internal buffer
+                    // "submitted for io and never returned" after a cancelled
+                    // read. Debug-formatting or reusing the stream panics, so
+                    // keep it out of logs and drop it instead of shutting it
+                    // down until compio-tls handles cancellation safely.
+                    info!(%peer_addr, "read length timeout, close the tls stream");
 
                     return Ok(());
                 }
@@ -123,7 +122,7 @@ impl TlsServer {
         }
     }
 
-    #[instrument(skip(buf, backend), err)]
+    #[instrument(skip(tls_stream, buf, backend), err)]
     async fn handle_tls_stream_once(
         tls_stream: &mut TlsStream<TcpStream>,
         len: usize,

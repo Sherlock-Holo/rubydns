@@ -16,6 +16,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use bytes::Buf;
 use bytes::{Bytes, BytesMut};
+use compio::buf::{BufResult, IoBuf, IoBufMut};
+use compio::io::util::Splittable;
+use compio::io::{AsyncRead, AsyncWrite};
 use compio::net::UdpSocket;
 use compio::net::{TcpListener, TcpStream};
 use compio::quic::crypto::rustls::QuicServerConfig;
@@ -396,6 +399,62 @@ where
 type TlsAcceptFuture =
     LocalBoxFuture<'static, Result<(TlsStream<TcpStream>, SocketAddr), io::Error>>;
 
+// `compio-tls` does not implement `Splittable`, and wrapping it in
+// `compio::io::util::split::Split` can block concurrent HTTP/2 reads and writes
+// while one half holds the lock across an await.  Split through futures halves,
+// which only lock while polling.
+struct TlsIo(TlsStream<TcpStream>);
+
+struct TlsReadHalf(futures_util::io::ReadHalf<TlsStream<TcpStream>>);
+
+struct TlsWriteHalf(futures_util::io::WriteHalf<TlsStream<TcpStream>>);
+
+impl Splittable for TlsIo {
+    type ReadHalf = TlsReadHalf;
+    type WriteHalf = TlsWriteHalf;
+
+    fn split(self) -> (Self::ReadHalf, Self::WriteHalf) {
+        let (read, write) = futures_util::AsyncReadExt::split(self.0);
+
+        (TlsReadHalf(read), TlsWriteHalf(write))
+    }
+}
+
+impl AsyncRead for TlsReadHalf {
+    async fn read<B: IoBufMut>(&mut self, mut buf: B) -> BufResult<usize, B> {
+        let slice = buf.ensure_init();
+        let res = futures_util::AsyncReadExt::read(&mut self.0, slice).await;
+        let res = match res {
+            Ok(len) => {
+                unsafe { buf.advance_to(len) };
+
+                Ok(len)
+            }
+            Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => Ok(0),
+            res => res,
+        };
+
+        BufResult(res, buf)
+    }
+}
+
+impl AsyncWrite for TlsWriteHalf {
+    async fn write<T: IoBuf>(&mut self, buf: T) -> BufResult<usize, T> {
+        let slice = buf.as_init();
+        let res = futures_util::AsyncWriteExt::write(&mut self.0, slice).await;
+
+        BufResult(res, buf)
+    }
+
+    async fn flush(&mut self) -> io::Result<()> {
+        futures_util::AsyncWriteExt::flush(&mut self.0).await
+    }
+
+    async fn shutdown(&mut self) -> io::Result<()> {
+        futures_util::AsyncWriteExt::close(&mut self.0).await
+    }
+}
+
 struct TlsListener {
     tls_acceptor: TlsAcceptor,
     tcp_listener: TcpListener,
@@ -421,7 +480,7 @@ impl TlsListener {
 }
 
 impl Listener for TlsListener {
-    type Io = TlsStream<TcpStream>;
+    type Io = TlsIo;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
@@ -446,8 +505,8 @@ impl Listener for TlsListener {
 
             select! {
                 res = self.tls_accept_futs.next() => {
-                    if let Some(Ok(res)) = res {
-                        return res
+                    if let Some(Ok((tls_stream, peer_addr))) = res {
+                        return (TlsIo(tls_stream), peer_addr);
                     }
                 }
 

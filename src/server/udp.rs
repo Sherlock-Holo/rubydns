@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 
 use compio::net::UdpSocket;
-use compio::runtime::{self, BufferPool};
+use compio::runtime;
 use hickory_proto26::op::{Message, ResponseCode};
 use tracing::{debug, error, instrument};
 
@@ -10,7 +10,6 @@ use crate::backend::DynBackend;
 
 pub struct UdpServer {
     udp_socket: UdpSocket,
-    buffer_pool: BufferPool,
     backend: Rc<dyn DynBackend>,
 }
 
@@ -18,17 +17,13 @@ impl UdpServer {
     pub fn new(udp_socket: UdpSocket, backend: Rc<dyn DynBackend>) -> anyhow::Result<Self> {
         Ok(Self {
             udp_socket,
-            buffer_pool: BufferPool::new(10, 8192)?,
             backend,
         })
     }
 
     pub async fn run(self) {
         loop {
-            let res = self
-                .udp_socket
-                .recv_from_managed(&self.buffer_pool, 8192)
-                .await;
+            let res = self.udp_socket.recv_from_managed(8192).await;
             let (buf, src) = match res {
                 Err(err) => {
                     error!(%err, "recv udp socket failed");
@@ -36,7 +31,7 @@ impl UdpServer {
                     continue;
                 }
 
-                Ok((buf, src)) => {
+                Ok(Some((buf, src))) => {
                     if buf.is_empty() {
                         error!(%src, "recv empty udp socket");
 
@@ -45,6 +40,8 @@ impl UdpServer {
 
                     (buf, src)
                 }
+
+                Ok(None) => continue,
             };
 
             let message = match Message::from_vec(&buf) {
