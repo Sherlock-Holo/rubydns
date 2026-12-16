@@ -3,7 +3,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use hickory_proto26::op::{Message, ResponseCode};
 use hickory_proto26::rr::{Name, RData, Record, RecordType};
-use tracing::{info, instrument};
+use tracing::{debug, info, instrument};
 
 use super::Backend;
 use crate::config::StaticFileBackendConfig;
@@ -78,7 +78,7 @@ impl StaticFileBackend {
         })
     }
 
-    #[instrument(skip(self), ret(Display), fields(message = %message), err)]
+    #[instrument(skip(self, message), err)]
     fn lookup_and_build_response(&self, message: Message) -> anyhow::Result<Message> {
         let query = message
             .queries()
@@ -88,7 +88,7 @@ impl StaticFileBackend {
         let query_name = query.name();
         let query_type = query.query_type();
 
-        info!("Static backend lookup: {} {}", query_name, query_type);
+        debug!("Static backend lookup: {} {}", query_name, query_type);
 
         let ips = self.lookup_ips(query_name.clone(), query_type);
 

@@ -22,7 +22,7 @@ impl UdpBackend {
         Self { addrs, timeout }
     }
 
-    #[instrument(skip(self), ret(Display), fields(message = %message), err)]
+    #[instrument(skip(self, message), err)]
     async fn do_send(&self, message: Message) -> anyhow::Result<Message> {
         let id = message.id();
 
@@ -65,7 +65,7 @@ impl UdpBackend {
 }
 
 impl Backend for UdpBackend {
-    #[instrument(skip(self), ret(Display), fields(message = %message), err)]
+    #[instrument(skip(self, message, _src), err)]
     async fn send_request(&self, message: Message, _src: SocketAddr) -> anyhow::Result<Message> {
         let r = self.do_send(message.clone()).await;
         if r.is_ok() {

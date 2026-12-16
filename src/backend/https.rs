@@ -41,7 +41,7 @@ impl HttpsBackend {
 }
 
 impl Backend for HttpsBackend {
-    #[instrument(skip(self), ret(Display), fields(message = %message), err)]
+    #[instrument(skip(self, message, _src), err)]
     async fn send_request(&self, message: Message, _src: SocketAddr) -> anyhow::Result<Message> {
         let id = message.id();
         let mut options = DnsRequestOptions::default();

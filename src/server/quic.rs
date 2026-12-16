@@ -120,7 +120,7 @@ impl QuicServer {
         }
     }
 
-    #[instrument(skip(tx, rx, backend), ret, err)]
+    #[instrument(skip(tx, rx, backend, buf), err)]
     async fn handle_stream(
         mut tx: SendStream,
         mut rx: RecvStream,

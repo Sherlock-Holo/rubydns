@@ -37,7 +37,7 @@ impl Group {
 }
 
 impl Backend for Group {
-    #[instrument(skip(self), ret(Display), fields(message = %message), err)]
+    #[instrument(skip(self, message, src), err)]
     async fn send_request(&self, message: Message, src: SocketAddr) -> anyhow::Result<Message> {
         let backend = self
             .backends

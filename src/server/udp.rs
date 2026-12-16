@@ -7,6 +7,7 @@ use hickory_proto26::op::{Message, ResponseCode};
 use tracing::{debug, error, instrument};
 
 use crate::backend::DynBackend;
+use crate::log::MessageSummary;
 
 pub struct UdpServer {
     udp_socket: UdpSocket,
@@ -54,7 +55,11 @@ impl UdpServer {
                 Ok(message) => message,
             };
 
-            debug!(%src, %message, "parse udp message done");
+            debug!(
+                %src,
+                message = %MessageSummary::new(&message),
+                "parse udp message done"
+            );
 
             runtime::spawn(Self::handle_message(
                 self.backend.clone(),
@@ -66,7 +71,7 @@ impl UdpServer {
         }
     }
 
-    #[instrument(skip(backend, udp_socket), fields(message = %message))]
+    #[instrument(skip(backend, udp_socket, message))]
     async fn handle_message(
         backend: Rc<dyn DynBackend>,
         src: SocketAddr,
@@ -81,7 +86,10 @@ impl UdpServer {
                 Message::error_msg(id, op_code, ResponseCode::ServFail)
             }
             Ok(response) => {
-                debug!(?response, "backend handle message done");
+                debug!(
+                    response = %MessageSummary::new(&response),
+                    "backend handle message done"
+                );
                 response
             }
         };

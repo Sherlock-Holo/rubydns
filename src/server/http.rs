@@ -176,7 +176,7 @@ impl HttpsServer {
             .map_err(Into::into)
     }
 
-    #[instrument(skip(backend), ret, err)]
+    #[instrument(skip(req, backend), fields(method = %req.method(), uri = %req.uri()), err)]
     async fn do_handle(
         req: Request,
         src: SocketAddr,
@@ -277,7 +277,7 @@ impl HttpsServer {
         Ok(())
     }
 
-    #[instrument(skip_all, ret, err)]
+    #[instrument(skip_all, err)]
     async fn handle_h3_request(
         request_resolver: RequestResolver<compio_quic::Connection, Bytes>,
         mut router: Router,
@@ -462,7 +462,7 @@ struct TlsListener {
 }
 
 impl TlsListener {
-    #[instrument(skip(self))]
+    #[instrument(skip(self, tcp_stream))]
     fn push_accept_tls_fut(&self, tcp_stream: TcpStream, peer_addr: SocketAddr) {
         let tls_acceptor = self.tls_acceptor.clone();
         self.tls_accept_futs.push(

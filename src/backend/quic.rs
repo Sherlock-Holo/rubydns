@@ -117,7 +117,7 @@ impl QuicBackend {
 }
 
 impl Backend for QuicBackend {
-    #[instrument(skip(self), ret(Display), fields(message = %message), err)]
+    #[instrument(skip(self, message, _src), err)]
     async fn send_request(
         &self,
         mut message: Message,
